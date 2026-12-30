@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>我的天氣</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f8;--card:#fff;--ink:#173044;--sub:#5b7286;--hero1:#1f6f9f;--hero2:#14507a;--on:#fff;--tip:#fff3d9;--aqi:#8aa0b0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1b26;--card:#192a39;--ink:#e9f1f7;--sub:#9fb4c4;--hero1:#1d5c82;--hero2:#123a57;--tip:#3b3320}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.6}
+main{max-width:420px;margin:0 auto;padding:16px}
+section{background:var(--card);border-radius:18px;padding:16px 18px;margin-bottom:12px}
+section:first-child{background:linear-gradient(160deg,var(--hero1),var(--hero2));color:var(--on);text-align:center;padding:24px 18px;border-radius:26px}
+h1,h2{margin:0 0 6px;font-size:1rem;font-weight:600}h2{color:var(--sub)}
+p{margin:6px 0}small{color:var(--sub)}
+#now{font-size:2.6rem;font-weight:300;line-height:1.3}
+#wear{background:rgba(255,255,255,.16);border-radius:12px;padding:8px 12px}
+#note{font-size:.85rem;margin:0}#note:empty{display:none}
+#tipW,#tipA{background:var(--tip);border-radius:12px;padding:10px 12px}
+#aqi{border-left:6px solid var(--aqi);padding-left:12px;font-size:1.1rem}
+svg{display:block}
+body{font-family:"jf open huninn","PingFang TC","Microsoft JhengHei",ui-rounded,system-ui,sans-serif;min-height:100vh;transition:background .5s}
+main{position:relative;z-index:1}
+section{border-radius:28px;border:3px solid rgba(255,255,255,.55);box-shadow:0 5px 0 rgba(0,0,0,.08)}
+section:first-child{border-radius:40px}
+body[data-w=sun]{--hero1:#ffb457;--hero2:#f4748c;--bg:#fff3d6}
+body[data-w=cloud]{--hero1:#8fa8d8;--hero2:#6c7fb5;--bg:#e9edf8}
+body[data-w=rain]{--hero1:#5aa9c9;--hero2:#4a6fa5;--bg:#dcecf4}
+body[data-w=night]{--hero1:#4b4a8f;--hero2:#242250;--bg:#e8e6f6}
+@media (prefers-color-scheme:dark){body[data-w]{--bg:#141a2b}}
+#pet{width:130px;display:block;margin:4px auto}
+#acc{font-size:1.8rem;letter-spacing:8px}
+.fx{position:fixed;top:-40px;font-size:22px;pointer-events:none;opacity:.7;animation:fall 6s linear infinite}
+@keyframes fall{to{transform:translateY(110vh) rotate(180deg)}}
+@media (prefers-reduced-motion:reduce){.fx{display:none}#pet{animation:none}}
+#pet{animation:bob 3s ease-in-out infinite}@keyframes bob{50%{transform:translateY(-7px)}}
+</style></head><body><main>
+<section><h1><span id="place">定位中</span></h1><p id="note"></p><svg id="pet" viewBox="0 0 120 110" aria-hidden="true"><circle id="skin" cx="60" cy="55" r="45" fill="#fff6c9"/><circle cx="44" cy="50" r="5" fill="#3b3050"/><circle cx="76" cy="50" r="5" fill="#3b3050"/><circle cx="33" cy="64" r="7" fill="#ff9bb0" opacity=".7"/><circle cx="87" cy="64" r="7" fill="#ff9bb0" opacity=".7"/><path id="mouth" d="M50 66 Q60 78 70 66" fill="none" stroke="#3b3050" stroke-width="4" stroke-linecap="round"/></svg><div id="acc"></div><p id="now">讀取中…</p><p id="wear"></p></section>
+<section><h2>今日提醒</h2><p id="tipW"></p><p id="tipA"></p></section>
+<section><h2>空氣品質</h2><p id="aqi">讀取中…</p></section>
+<section><h2>一週預報</h2><svg id="week" viewBox="0 0 350 210" width="100%" role="img" aria-label="一週天氣與高低溫圖表"></svg><p><small>紅線最高溫，藍線最低溫，💧為降雨機率</small></p></section>
+<p><small id="stamp"></small><br><small>資料來源：Open-Meteo，地名：BigDataCloud。AQI 為模式推估的美國指標，可能與測站數值不同。</small></p>
+</main><script>
+let pos;
+const locate=()=>new Promise(ok=>{
+  const fail=()=>ok([24.1477,120.6736,false]);
+  if(!navigator.geolocation)return fail();
+  navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude,true]),fail,{timeout:10000,maximumAge:600000});
+});
+const $=id=>document.getElementById(id);
+const get=async u=>{const r=await fetch(u,{cache:"no-store"});if(!r.ok)throw Error();return r.json()};
+const icon=c=>c===0?"☀️":c<=2?"⛅":c===3?"☁️":c<=48?"🌫️":c<=67?"🌧️":c<=77?"❄️":c<=82?"🌦️":c<=86?"🌨️":"⛈️";
+const sky=c=>c===0?"晴":c<=2?"多雲時晴":c===3?"陰":c<=48?"霧":c<=67?"雨":c<=77?"雪":c<=82?"陣雨":c<=86?"陣雪":"雷雨";
+const wear=t=>t>=30?"短袖短褲":t>=25?"短袖，冷氣房帶薄外套":t>=20?"薄長袖，或短袖加薄外套":t>=15?"長袖加外套":t>=10?"毛衣加防風外套":"厚外套加保暖內搭";
+function chart(d){
+  const hi=d.temperature_2m_max.map(Math.round),lo=d.temperature_2m_min.map(Math.round);
+  const max=Math.max(...hi),min=Math.min(...lo),x=i=>25+i*50,y=t=>75+(max-t)/(max-min||1)*80;
+  const line=(a,c,dy)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${a.map((t,i)=>x(i)+","+y(t)).join(" ")}"/>`+a.map((t,i)=>`<circle cx="${x(i)}" cy="${y(t)}" r="3.5" fill="${c}"/><text x="${x(i)}" y="${y(t)+dy}">${t}°</text>`).join("");
+  $("week").innerHTML=`<g text-anchor="middle" font-size="12" fill="currentColor">`+d.time.map((t,i)=>`<text x="${x(i)}" y="14">${i?"週"+"日一二三四五六"[new Date(t+"T00:00:00Z").getUTCDay()]:"今天"}</text><text x="${x(i)}" y="42" font-size="22">${icon(d.weather_code[i])}</text><text x="${x(i)}" y="200" font-size="11">💧${d.precipitation_probability_max[i]}%</text>`).join("")+line(hi,"#e0603a",-8)+line(lo,"#3a8fd6",18)+"</g>";
+}
+function dress(code,day,cold,rain){
+  const wet=code>=51, k=wet?"rain":!day?"night":code<=1?"sun":"cloud";
+  document.body.dataset.w=k;
+  $("skin").setAttribute("fill",{sun:"#ffe27a",cloud:"#f4f6ff",rain:"#bfe6fa",night:"#fff6c9"}[k]);
+  $("mouth").setAttribute("d",wet?"M50 72 Q60 64 70 72":"M50 66 Q60 78 70 66");
+  $("acc").textContent=(cold?"🧣🧤":"")+(rain?"☂️":"")+(k==="sun"?"🕶️":"");
+  document.querySelectorAll(".fx").forEach(e=>e.remove());
+  const f={sun:"🌼",cloud:"☁️",rain:"💧",night:"⭐"}[k];
+  for(let i=0;i<10;i++){const e=document.createElement("span");e.className="fx";e.textContent=f;e.style.left=i*10+3+"%";e.style.animationDelay=-(i*1.7%6)+"s";document.body.append(e)}
+}
+async function load(){
+  const [lat,lon,found]=await locate();
+  pos=`latitude=${lat}&longitude=${lon}&timezone=auto`;
+  $("note").textContent=found?"":"無法取得定位，先顯示台中市。";
+  $("place").textContent=found?"目前位置":"台中市";
+  if(found)get(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=zh`).then(g=>{$("place").textContent=[g.city,g.locality].filter((v,i,a)=>v&&a.indexOf(v)===i).join(" ")||"目前位置"}).catch(()=>{});
+  try{
+    const w=await get("https://api.open-meteo.com/v1/forecast?"+pos+"&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max&forecast_days=7");
+    const d=w.daily;
+    $("now").textContent=`${Math.round(w.current.temperature_2m)}°　${icon(w.current.weather_code)} ${sky(w.current.weather_code)}`;
+    $("wear").textContent="建議穿著："+wear(d.apparent_temperature_max[0]);
+    const t=[];
+    if(d.apparent_temperature_min[0]<=15)t.push("🧥 天氣冷，請加厚外套。");
+    if(d.precipitation_probability_max[0]>=40)t.push("☂️ 今天可能下雨，請帶雨具。");
+    $("tipW").textContent=t.join(" ")||"今天不需特別加厚外套或帶雨具。";
+    chart(d);
+    dress(w.current.weather_code,w.current.is_day,d.apparent_temperature_min[0]<=15,d.precipitation_probability_max[0]>=40);
+    $("stamp").textContent="更新時間："+new Date().toLocaleString("zh-TW");
+  }catch(e){$("now").textContent="天氣讀取失敗，請確認網路。"}
+  try{
+    const a=(await get("https://air-quality-api.open-meteo.com/v1/air-quality?"+pos+"&current=us_aqi,pm2_5")).current;
+    const v=Math.round(a.us_aqi);
+    $("aqi").style.borderColor=v<=50?"#2e9e5b":v<=100?"#d9a400":v<=150?"#e8761a":"#d33c3c";
+    $("tipA").textContent=v>100?"😷 空氣品質不佳，外出請戴口罩。":"空氣品質尚可，敏感體質可視情況戴口罩。";
+    $("aqi").textContent=`AQI ${v}（${v<=50?"良好":v<=100?"普通":v<=150?"敏感族群不健康，外出戴口罩":"不健康，減少外出"}），PM2.5 ${a.pm2_5} μg/m³`;
+  }catch(e){$("aqi").textContent="空氣品質讀取失敗。";$("tipA").textContent="無法判斷是否需要口罩。"}
+}
+load();
+setInterval(load,1800000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+</script></body></html>
